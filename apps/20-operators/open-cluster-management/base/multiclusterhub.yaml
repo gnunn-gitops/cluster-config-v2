@@ -54,6 +54,3 @@ spec:
       - configOverrides: {}
         enabled: false
         name: cnv-mtv-integrations
-      - configOverrides: {}
-        enabled: false
-        name: fleet-navigation
