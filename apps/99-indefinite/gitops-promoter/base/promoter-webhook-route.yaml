@@ -1,6 +1,8 @@
 apiVersion: route.openshift.io/v1
 kind: Route
 metadata:
+  annotations:
+     link.argocd.argoproj.io/external-link: https://promoter-webhook-receiver-promoter-system.apps.hub.ocplab.com
   labels:
     app.kubernetes.io/component: route
     app.kubernetes.io/managed-by: kustomize
