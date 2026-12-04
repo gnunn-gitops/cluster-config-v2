@@ -28,4 +28,4 @@ roleRef:
 subjects:
 - kind: ServiceAccount
   name: clean-pods
-  namespace: openshift-marketplace
+  namespace: clean-pods
