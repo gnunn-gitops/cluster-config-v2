@@ -1,0 +1,56 @@
+apiVersion: batch/v1
+kind: CronJob
+metadata:
+  name: clean-pods
+spec:
+  schedule: "0 * * * *"
+  concurrencyPolicy: Forbid
+  jobTemplate:
+    spec:
+      template:
+        spec:
+          containers:
+          - name: clean-pods
+            image: registry.redhat.io/openshift4/ose-cli:latest
+            imagePullPolicy: IfNotPresent
+            command:
+            - /bin/bash
+            - -c
+            - |
+              set -euo pipefail
+
+              # Completed pods left behind by OLM catalog and bundle unpack jobs.
+              oc delete pods --namespace openshift-marketplace \
+                --field-selector 'status.phase==Succeeded' \
+                --wait=false --ignore-not-found=true
+
+              # Installer and revision-pruner pods are created per revision, per
+              # master node by the static pod controllers and are left behind
+              # once a rollout ends. They only ever exist in these four control
+              # plane namespaces.
+              for namespace in openshift-etcd \
+                               openshift-kube-apiserver \
+                               openshift-kube-controller-manager \
+                               openshift-kube-scheduler; do
+                oc get pods --namespace "$namespace" --no-headers \
+                  -o 'custom-columns=NAME:.metadata.name,PHASE:.status.phase' |
+                while read -r name phase; do
+                  case "$name" in
+                    installer|installer-*)
+                      # Failed installer pods are left in place: their logs are
+                      # the record of why a revision failed to roll out.
+                      [[ "$phase" == "Succeeded" ]] || continue
+                      ;;
+                    revision-pruner|revision-pruner-*)
+                      [[ "$phase" == "Succeeded" || "$phase" == "Failed" ]] || continue
+                      ;;
+                    *)
+                      continue
+                      ;;
+                  esac
+
+                  oc delete pod "$name" --namespace "$namespace" --wait=false --ignore-not-found=true
+                done
+              done
+          serviceAccountName: clean-pods
+          restartPolicy: OnFailure
