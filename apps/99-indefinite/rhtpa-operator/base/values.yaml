@@ -114,7 +114,12 @@ modules:
           keys:
             - https://access.redhat.com/security/data/97f5eac4.txt#77E79ABE93673533ED09EBE2DCE3823597F5EAC4
           period: 1d
-          source: https://access.redhat.com/security/data/sbom/beta/
+          # The beta feed was retired: access.redhat.com/security/data/sbom/beta/
+          # now 301s to security.access.redhat.com/data/sbom/beta/, which 404s.
+          # v1 is the current location; its changes.csv is the index trustd
+          # walks, and it is still signed by DCE3823597F5EAC4 (the key pinned
+          # above), so only the source URL needed to change.
+          source: https://security.access.redhat.com/data/sbom/v1/
   importer:
     concurrency: 4
     enabled: true
