@@ -7,7 +7,7 @@ spec:
   - ReadWriteOnce
   resources:
     requests:
-      storage: 60Gi
+      storage: 150Gi
 ---
 apiVersion: apps/v1
 kind: Deployment
