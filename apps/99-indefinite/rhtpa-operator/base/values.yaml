@@ -80,6 +80,11 @@ modules:
           disabled: false
           period: 1d
           source: https://github.com/CVEProject/cvelistV5
+          # Bound ingestion. CVE List V5 carries records back to 1999 and TPA
+          # has no retention/pruning, so an unscoped import grows forever.
+          # Only affects future runs; already-ingested CVEs stay until deleted
+          # through the API.
+          startYear: 2023
       osv-github:
         osv:
           description: GitHub Advisory Database
