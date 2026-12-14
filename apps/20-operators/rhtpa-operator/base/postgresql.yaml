@@ -9,6 +9,28 @@ spec:
     requests:
       storage: 150Gi
 ---
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: postgresql-cfg
+data:
+  # Files in /opt/app-root/src/postgresql-cfg are include'd at the end of
+  # postgresql.conf by the sclorg image entrypoint, see
+  # /usr/share/container-scripts/postgresql/common.sh
+  10-logging.conf: |
+    # The TPA importer dedups by attempting an INSERT into source_document and
+    # letting the sha256_index unique constraint reject it. Postgres logs an
+    # ERROR + DETAIL + STATEMENT triple for every duplicate, which reached
+    # 367MB in a single day. Dropping the STATEMENT line (the longest of the
+    # three) removes roughly half the volume.
+    log_min_error_statement = fatal
+
+    # Backstop. log_filename is 'postgresql-%a.log', so a size-triggered
+    # rotation resolves to the same name and truncates: this keeps the most
+    # recent 100MB of each weekday, bounding the log directory at ~700MB.
+    log_rotation_size = 100MB
+    log_truncate_on_rotation = on
+---
 apiVersion: apps/v1
 kind: Deployment
 metadata:
@@ -80,6 +102,8 @@ spec:
         volumeMounts:
         - mountPath: /var/lib/pgsql/data
           name: postgresql-data
+        - mountPath: /opt/app-root/src/postgresql-cfg
+          name: postgresql-cfg
       dnsPolicy: ClusterFirst
       restartPolicy: Always
       schedulerName: default-scheduler
@@ -88,6 +112,9 @@ spec:
       - name: postgresql-data
         persistentVolumeClaim:
           claimName: postgresql
+      - name: postgresql-cfg
+        configMap:
+          name: postgresql-cfg
 ---
 apiVersion: v1
 kind: Service
