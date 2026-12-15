@@ -33,6 +33,7 @@ components:
   # - ../../components/gitops-promoter
   - ../../components/extension-gitops-promoter
   - ../../components/source-hydrator
+  - ../../components/applicationset-servicemonitor
 
 
 resources:
