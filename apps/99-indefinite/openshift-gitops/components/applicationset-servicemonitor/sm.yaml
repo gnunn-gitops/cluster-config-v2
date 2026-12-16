@@ -7,7 +7,7 @@ metadata:
 spec:
   selector:
     matchLabels:
-      app.kubernetes.io/name:  argocd-applicationset-controller
+      app.kubernetes.io/name: argocd-applicationset-controller
   endpoints:
-  - port: metrics
+    - port: metrics
   namespaceSelector: {}
