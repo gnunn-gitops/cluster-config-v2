@@ -65,24 +65,32 @@ next to the kustomization:
   router's default certificate — the Let's Encrypt wildcard from
   `apps/10-config/cluster-certs`. This replaces the earlier reliance on the
   ingress-to-route shim, which generated Routes with random name suffixes.
-* **Arbitrary UIDs.** Every pinned `runAsUser`/`fsGroup` is nulled so
-  `restricted-v2` assigns them. The images are built for this: the backend's
-  baked-in Grype DB is group-readable under GID 0, which is the primary group
-  OpenShift gives an arbitrary UID.
+* **Arbitrary UIDs, for the stateless tier.** The backend, web, Trivy and the
+  scanner-adapter have their pinned `runAsUser`/`fsGroup` nulled so
+  `restricted-v2` assigns them; those images are built for it (the backend's
+  baked-in Grype DB is group-readable under GID 0, the primary group OpenShift
+  gives an arbitrary UID). **Postgres and OpenSearch are not** — see
+  `scc-rolebinding.yaml`. Upstream's `values-openshift.yaml` nulls OpenSearch
+  too, which is wrong for `opensearchproject/opensearch:2.19.1`: it cannot even
+  exec its entrypoint under a foreign UID.
 * **NetworkPolicy.** `ingressPeers` admits the router by the
   `network.openshift.io/policy-group: ingress` namespace label (both the old
   and new label forms, either of which matches on this cluster), and
   `dnsPorts` adds 5353 because `dns-default` listens on that pod port behind
   service port 53. Neither knob existed in chart 1.9.7, where the policies had
   to be disabled outright.
-* **`nonroot-v2` for Postgres only** (`scc-rolebinding.yaml`). The bundled
-  `postgres:16-alpine` runs initdb as a fixed UID and refuses a data directory
-  it does not own, so it keeps the chart's pinned 999/999 and needs an SCC that
-  permits an explicit UID. See the file for why this does not drag the other
-  `default`-ServiceAccount workloads off `restricted-v2`.
+* **`nonroot-v2` for Postgres and OpenSearch** (`scc-rolebinding.yaml`). Both
+  keep the chart's pinned UIDs because their images reject a foreign one, so
+  they need an SCC that permits an explicit UID. See the file for why this does
+  not drag the other `default`-ServiceAccount workloads off `restricted-v2`.
 * **OpenSearch `fixOwnership` off.** That init container runs as root with
-  CHOWN/FOWNER. (`vm.max_map_count` is already 262144 on the node, so the
+  CHOWN/FOWNER, which neither SCC allows; `fsGroup` 1000 covers the data
+  volume. (`vm.max_map_count` is already 262144 on the node, so the
   `sysctl-check` init container passes.)
+* **SSRF allowlist for Keycloak.** `sso.ocplab.com` resolves to a private
+  address (192.168.1.2) and the backend's SSRF guard fails closed on those, so
+  it exits at startup rather than running with SSO broken.
+  `AK_SSRF_ALLOW_PRIVATE_CIDRS` names that one host.
 
 ## Deliberately off
 

@@ -58,6 +58,14 @@ backend:
     # backend.env, so it comes in through environmentSecrets instead.
     OIDC_NAME: "keycloak"
     OIDC_ISSUER: "https://sso.ocplab.com/realms/ocplab"
+    # -- sso.ocplab.com resolves to 192.168.1.2, and the backend's SSRF guard
+    # fails closed on private addresses: without this it refuses to fetch the
+    # issuer's discovery document and exits at startup rather than running with
+    # SSO broken. This shared allowlist also covers webhook delivery targets,
+    # which is why it names the single host rather than using
+    # SSO_ALLOW_PRIVATE_IPS=true — that would open every private address.
+    # Loopback, link-local and cloud-metadata stay blocked regardless.
+    AK_SSRF_ALLOW_PRIVATE_CIDRS: "192.168.1.2/32"
     OIDC_CLIENT_ID: "artifact-keeper"
     OIDC_SCOPES: "openid profile email groups"
     # -- Explicit rather than derived. The backend would default to
@@ -118,14 +126,19 @@ scannerAdapter:
     runAsUser: null
     fsGroup: null
 
+# -- Second exception to the arbitrary-UID model, alongside postgres below.
+# Upstream's values-openshift.yaml calls the opensearchproject image
+# arbitrary-UID friendly and nulls these; on 2.19.1 that is wrong. Under a
+# platform-assigned UID the container dies immediately with
+#   exec container process `.../opensearch-docker-entrypoint.sh`: Permission denied
+# because /usr/share/opensearch is not traversable/executable for a UID outside
+# the image's own. So the chart's native 1000/1000 is kept and the pod runs
+# under nonroot-v2 (see scc-rolebinding.yaml) like postgres does.
 opensearch:
-  podSecurityContext:
-    runAsUser: null
-    fsGroup: null
   fixOwnership:
-    # -- The fix-ownership init container runs as root with CHOWN/FOWNER, which
-    # restricted-v2 forbids. The opensearchproject image is arbitrary-UID
-    # friendly, so the platform-assigned fsGroup can own the data volume.
+    # -- Still off: this init container runs as root with CHOWN/FOWNER, which
+    # nonroot-v2 does not allow either. It is unnecessary now that the pod runs
+    # as the image's own UID, with fsGroup 1000 owning the data volume.
     enabled: false
 
 # -- The one component that cannot take an arbitrary UID: the docker-official
