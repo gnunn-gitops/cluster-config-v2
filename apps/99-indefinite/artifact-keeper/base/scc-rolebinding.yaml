@@ -1,0 +1,34 @@
+# The chart's application tier (backend, web, OpenSearch, Trivy, the
+# scanner-adapter) runs under the default restricted-v2 SCC: values.yaml nulls
+# every pinned runAsUser/fsGroup so the platform assigns them, and those images
+# are built for the arbitrary-UID model.
+#
+# The exception is the bundled postgres:16-alpine, which runs initdb as a fixed
+# UID and refuses a data directory it does not own, so values.yaml keeps the
+# chart's pinned 999/999 for it. restricted-v2 rejects an explicit UID
+# (MustRunAsRange), so the postgres pod needs nonroot-v2 — which keeps every
+# other restriction (non-root, drop ALL, no privilege escalation) and only
+# allows the pod to name its own UID and fsGroup.
+#
+# Postgres runs under the namespace's `default` ServiceAccount; the backend is
+# the only component with one of its own, and it does not need this. Binding
+# nonroot-v2 does not pull the other `default` workloads off restricted-v2:
+# OpenShift picks the most restrictive SCC that admits a pod, and with no UID
+# pinned they all still validate against restricted-v2, which sorts first.
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata:
+  name: system:openshift:scc:nonroot-v2
+  namespace: artifact-keeper
+  annotations:
+    # Ahead of the workloads, so the postgres pod is never rejected by SCC
+    # admission on the first sync.
+    argocd.argoproj.io/sync-wave: "-1"
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: ClusterRole
+  name: system:openshift:scc:nonroot-v2
+subjects:
+  - kind: ServiceAccount
+    name: default
+    namespace: artifact-keeper

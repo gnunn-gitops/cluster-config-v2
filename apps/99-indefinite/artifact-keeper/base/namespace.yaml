@@ -1,0 +1,14 @@
+apiVersion: v1
+kind: Namespace
+metadata:
+  name: artifact-keeper
+  labels:
+    # Lets the `cluster` ClusterSecretStore (Doppler) serve ExternalSecrets in
+    # this namespace, see apps/99-indefinite/core-secrets.
+    cluster-secrets: "true"
+  annotations:
+    openshift.io/display-name: Artifact Keeper
+    # Ahead of the wave -1 resources, which are namespaced and would otherwise
+    # be applied before this exists. Argo CD's within-wave kind ordering puts
+    # Namespace first, but only among resources in the same wave.
+    argocd.argoproj.io/sync-wave: "-2"

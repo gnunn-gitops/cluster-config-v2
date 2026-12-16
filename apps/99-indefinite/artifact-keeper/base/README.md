@@ -1,1 +1,106 @@
-Not working yet, need more time to look at it
+# Artifact Keeper
+
+[Artifact Keeper](https://artifactkeeper.com) deployed from the upstream
+`artifact-keeper` Helm chart (1.9.55, appVersion 1.13.0) at
+<https://artifact-keeper.github.io/artifact-keeper-iac/>, inflated by Kustomize.
+
+Reachable at <https://artifacts.apps.hub.ocplab.com>, with sign-in through
+Keycloak at <https://sso.ocplab.com/realms/ocplab>.
+
+## Before the first sync
+
+Five secrets have to exist in Doppler for the `cluster` ClusterSecretStore to
+serve; without them the ExternalSecret stays `SecretSyncedError` and every
+workload sits in `CreateContainerConfigError`:
+
+| Doppler key                           | Used as                                   |
+| ------------------------------------- | ----------------------------------------- |
+| `ARTIFACT_KEEPER_JWT_SECRET`          | `JWT_SECRET` — the backend's own token signing key. `openssl rand -base64 48`; the backend rejects anything under 32 chars or judged low-entropy |
+| `ARTIFACT_KEEPER_ADMIN_PASSWORD`      | `ADMIN_PASSWORD` — the local `admin` account, which becomes break-glass once SSO is on |
+| `ARTIFACT_KEEPER_POSTGRES_PASSWORD`   | `POSTGRES_PASSWORD`, and the password inside the assembled `DATABASE_URL` |
+| `ARTIFACT_KEEPER_SSO_ENCRYPTION_KEY`  | `SSO_ENCRYPTION_KEY` — encrypts stored SSO provider secrets at rest. `openssl rand -hex 32` |
+| `ARTIFACT_KEEPER_OIDC_CLIENT_SECRET`  | `OIDC_CLIENT_SECRET` — the Keycloak client secret |
+
+Keep the Postgres password free of characters that need percent-encoding
+(`@ : / ? # [ ] %`): `external-secret.yaml` interpolates it straight into the
+`DATABASE_URL`.
+
+`SSO_ENCRYPTION_KEY` must be set **at first install**. Left unset the backend
+falls back to `JWT_SECRET`, and introducing or rotating it later re-keys:
+anything stored under the previous key can no longer be decrypted.
+
+## Keycloak
+
+The backend's `bootstrap_oidc_from_env` step turns the `OIDC_*` vars in
+`values.yaml` into an enabled provider row on first boot, and keeps those
+fields in sync on every restart afterwards. Nothing has to be clicked in the
+Artifact Keeper admin UI. What the realm needs:
+
+* A confidential client `artifact-keeper` (Client authentication **On**,
+  Standard flow enabled). Its secret goes in
+  `ARTIFACT_KEEPER_OIDC_CLIENT_SECRET`.
+* Valid redirect URI
+  `https://artifacts.apps.hub.ocplab.com/api/v1/auth/sso/oidc/callback`, which
+  is what `OIDC_REDIRECT_URI` pins.
+* Client scopes `openid`, `profile` and `email` — all default — plus the
+  realm's `groups` scope (a **Group Membership** mapper with token claim name
+  `groups`, on the ID token and userinfo), assigned to this client.
+* A group named `artifact-keeper-admins`, matching `OIDC_ADMIN_GROUP`.
+  This realm's Group Membership mapper has **"Full group path" off**, so the
+  claim carries bare group names and `OIDC_ADMIN_GROUP` is set without a
+  leading slash. If that toggle is ever turned on, the value has to gain a `/`
+  or nobody resolves as admin — the mismatch fails silently.
+
+`OIDC_ADMIN_GROUP` is definitive rather than additive — clearing it and
+redeploying is how group-based admin is revoked.
+
+## What the chart needed for OpenShift
+
+Most of this mirrors the chart's own `values-openshift.yaml`, inlined into
+`values.yaml` because the Kustomize helm inflator can only read values files
+next to the kustomization:
+
+* **Routes, not Ingress.** `route.enabled` renders one named Route per path
+  prefix (41 of them) sharing `route.host`, all edge-terminated with the
+  router's default certificate — the Let's Encrypt wildcard from
+  `apps/10-config/cluster-certs`. This replaces the earlier reliance on the
+  ingress-to-route shim, which generated Routes with random name suffixes.
+* **Arbitrary UIDs.** Every pinned `runAsUser`/`fsGroup` is nulled so
+  `restricted-v2` assigns them. The images are built for this: the backend's
+  baked-in Grype DB is group-readable under GID 0, which is the primary group
+  OpenShift gives an arbitrary UID.
+* **NetworkPolicy.** `ingressPeers` admits the router by the
+  `network.openshift.io/policy-group: ingress` namespace label (both the old
+  and new label forms, either of which matches on this cluster), and
+  `dnsPorts` adds 5353 because `dns-default` listens on that pod port behind
+  service port 53. Neither knob existed in chart 1.9.7, where the policies had
+  to be disabled outright.
+* **`nonroot-v2` for Postgres only** (`scc-rolebinding.yaml`). The bundled
+  `postgres:16-alpine` runs initdb as a fixed UID and refuses a data directory
+  it does not own, so it keeps the chart's pinned 999/999 and needs an SCC that
+  permits an explicit UID. See the file for why this does not drag the other
+  `default`-ServiceAccount workloads off `restricted-v2`.
+* **OpenSearch `fixOwnership` off.** That init container runs as root with
+  CHOWN/FOWNER. (`vm.max_map_count` is already 262144 on the node, so the
+  `sysctl-check` init container passes.)
+
+## Deliberately off
+
+* **Dependency-Track.** 4Gi requested / 6Gi limit, and it duplicates the SBOM
+  analysis RHTPA already does on this cluster. Re-enabling it needs
+  `DEPENDENCY_TRACK_ADMIN_PASSWORD` added to `external-secret.yaml`, a
+  `podSecurityContext` null pair, and it brings a third PVC.
+* **imageBuilder.** New in this chart; rootless BuildKit, which pins a UID and
+  wants an Unconfined seccomp profile that `restricted-v2` forbids.
+* **Edge replication.** The `artifact-keeper-edge` image is still unpublished.
+* **ServiceMonitor.** Would need `backend.metricsListener.enabled: true` as
+  well, since the authenticated `/api/v1/admin/metrics` endpoint is the only
+  other option. Note `networkPolicy.monitoringNamespace` would also have to
+  move off its `monitoring` default to `openshift-user-workload-monitoring`.
+
+## Storage
+
+All five PVCs take the cluster default StorageClass (`lvms-vg1`): backend
+storage 10Gi, scan workspace 2Gi, Postgres 20Gi, OpenSearch 5Gi, Trivy cache
+5Gi. They are all ReadWriteOnce, which is why the backend, Trivy and OpenSearch
+use the `Recreate` update strategy — expect a short outage on every image bump.
