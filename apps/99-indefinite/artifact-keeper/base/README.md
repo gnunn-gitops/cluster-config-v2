@@ -51,7 +51,45 @@ Artifact Keeper admin UI. What the realm needs:
   or nobody resolves as admin — the mismatch fails silently.
 
 `OIDC_ADMIN_GROUP` is definitive rather than additive — clearing it and
-redeploying is how group-based admin is revoked.
+redeploying is how group-based admin is revoked. The same holds for every key
+the env bootstrap writes: it replaces the provider's `attribute_mapping`
+wholesale on each boot, so unsetting a variable clears the stored value.
+
+### Who can sign in, and what they can reach
+
+`OIDC_AUTO_CREATE_USERS: "true"` means **any** user who can authenticate to the
+`ocplab` realm gets an Artifact Keeper account on first sign-in. There is no
+group gating login — the `groups` claim is read only for authorization, never
+for admission. If that needs restricting, it has to happen on the Keycloak side
+by limiting who can use the `artifact-keeper` client; the only Artifact Keeper
+lever is `OIDC_AUTO_CREATE_USERS: "false"`, which refuses unknown principals
+and requires accounts to be pre-provisioned as federated users.
+
+Repository access is granted through the `permissions` table, whose principal
+is polymorphic:
+
+| column                          | values                                        |
+| ------------------------------- | --------------------------------------------- |
+| `principal_type`/`principal_id` | `user`, `service_account` or `group`          |
+| `target_type`/`target_id`       | `repository`, or `project` (cascades to all its repositories) |
+| `actions`                       | `read`, `write`, `delete`, `admin`            |
+
+`OIDC_MAP_GROUPS_TO_GROUPS: "true"` is what makes the `group` principal usable:
+each value in the Keycloak `groups` claim becomes an Artifact Keeper group
+(auto-created on first sight, tagged `external_source = 'oidc'`), and
+`user_group_members` is reconciled on every login. So the workflow is: create
+the group in Keycloak, let someone sign in once to materialise it, then grant
+it permissions on a project or repository. After that, access is managed purely
+by Keycloak group membership.
+
+Keep the group names namespaced (`artifact-keeper-*`). Groups are
+found-or-created by name, so an IdP-supplied name that matches a privileged
+group created inside Artifact Keeper would join the user into it.
+
+The older `roles` / `role_assignments` tables are still present and seeded
+(`admin`, `developer`, `reader`, `repository-owner`, `user`). That is the
+legacy, user-only path the chart falls back to when `map_groups_to_groups` is
+off; the `permissions` table is the current model.
 
 ### SSO-only admin, and how to get back in
 

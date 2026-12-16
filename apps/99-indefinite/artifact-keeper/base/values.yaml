@@ -102,6 +102,21 @@ backend:
     # claim exactly — with a slash here nobody would ever resolve as admin, and
     # the failure is silent.
     OIDC_ADMIN_GROUP: "artifact-keeper-admins"
+    # -- Reflect the Keycloak `groups` claim as Artifact Keeper groups, which
+    # are then grantable principals in the `permissions` table — a group can
+    # hold read/write/delete/admin on a repository or on a whole project.
+    # Without this the groups never gain members and repository access has to
+    # be granted user by user. Membership is reconciled on every login, so
+    # removing someone from a group in Keycloak revokes their access at their
+    # next sign-in. This never grants admin: `is_admin` comes only from
+    # OIDC_ADMIN_GROUP above.
+    #
+    # SECURITY: groups are found-or-created BY NAME, so this trusts Keycloak's
+    # group taxonomy — a claim value that collides with the name of a
+    # privileged group created inside Artifact Keeper joins the user into it.
+    # Keep the realm's group names namespaced (artifact-keeper-*) so they
+    # cannot shadow a local one.
+    OIDC_MAP_GROUPS_TO_GROUPS: "true"
     OIDC_AUTO_CREATE_USERS: "true"
     OIDC_PKCE_ENABLED: "true"
   environmentSecrets:
