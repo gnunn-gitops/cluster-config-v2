@@ -18,7 +18,7 @@ spec:
         value: "rollout-manager"
       - name: PROMOTER_CONTROLLER_CLUSTER_ROLE
         value: "gitops-promoter-manager-role"
-  channel: gitops-1.22
+  channel: gitops-1.23
   installPlanApproval: Automatic
   name: openshift-gitops-operator
   source: redhat-operators
