@@ -9,14 +9,13 @@ Keycloak at <https://sso.ocplab.com/realms/ocplab>.
 
 ## Before the first sync
 
-Five secrets have to exist in Doppler for the `cluster` ClusterSecretStore to
+Four secrets have to exist in Doppler for the `cluster` ClusterSecretStore to
 serve; without them the ExternalSecret stays `SecretSyncedError` and every
 workload sits in `CreateContainerConfigError`:
 
 | Doppler key                           | Used as                                   |
 | ------------------------------------- | ----------------------------------------- |
 | `ARTIFACT_KEEPER_JWT_SECRET`          | `JWT_SECRET` — the backend's own token signing key. `openssl rand -base64 48`; the backend rejects anything under 32 chars or judged low-entropy |
-| `ARTIFACT_KEEPER_ADMIN_PASSWORD`      | `ADMIN_PASSWORD` — the local `admin` account, which becomes break-glass once SSO is on |
 | `ARTIFACT_KEEPER_POSTGRES_PASSWORD`   | `POSTGRES_PASSWORD`, and the password inside the assembled `DATABASE_URL` |
 | `ARTIFACT_KEEPER_SSO_ENCRYPTION_KEY`  | `SSO_ENCRYPTION_KEY` — encrypts stored SSO provider secrets at rest. `openssl rand -hex 32` |
 | `ARTIFACT_KEEPER_OIDC_CLIENT_SECRET`  | `OIDC_CLIENT_SECRET` — the Keycloak client secret |
@@ -53,6 +52,30 @@ Artifact Keeper admin UI. What the realm needs:
 
 `OIDC_ADMIN_GROUP` is definitive rather than additive — clearing it and
 redeploying is how group-based admin is revoked.
+
+### SSO-only admin, and how to get back in
+
+`SKIP_ADMIN_PROVISIONING: "true"` stops the backend creating its built-in local
+`admin` account, so admin rights come only from `OIDC_ADMIN_GROUP`. This is
+required here because the Keycloak admin user's `preferred_username` is also
+`admin`: with the local account present, that user's first sign-in fails with
+`409 Conflict: Username already exists` and the two identities cannot be
+merged.
+
+**There is no break-glass account.** With an SSO provider enabled, local logins
+are refused for everyone except the built-in admin, and there is none. If
+Keycloak is unreachable, the client secret is wrong, or the `groups` claim
+stops resolving, nobody can administer Artifact Keeper. To recover:
+
+1. Set `backend.env.SKIP_ADMIN_PROVISIONING: "false"` and restore the
+   `ADMIN_PASSWORD` wiring (a `backend.environmentSecrets` entry plus the key
+   in `external-secret.yaml`, both removed in the commit that introduced this
+   section).
+2. Let Argo CD sync and the backend restart; it recreates the local `admin`.
+3. Sign in locally, fix the provider under Administration → SSO, then revert.
+
+Note the backend only applies `ADMIN_PASSWORD` when it *creates* the account,
+so the recovery password must be set before that restart, not after.
 
 ## What the chart needed for OpenShift
 

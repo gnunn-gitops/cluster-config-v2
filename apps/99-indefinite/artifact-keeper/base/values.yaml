@@ -38,6 +38,22 @@ backend:
   env:
     ENVIRONMENT: "production"
     RUST_LOG: "info"
+    # -- SSO-only: do not provision the built-in local `admin` account. Admin
+    # rights come solely from OIDC_ADMIN_GROUP below. Without this the backend
+    # creates a local user named `admin` on boot, and a Keycloak user with the
+    # same preferred_username then fails its first sign-in with
+    # "409 Conflict: Username already exists" — the two cannot be merged.
+    #
+    # The trade-off is that there is no break-glass account: with an SSO
+    # provider enabled, local logins are refused for everyone except the
+    # built-in admin, and there now is none. If Keycloak is unreachable or the
+    # groups claim stops resolving, recover by setting this to "false",
+    # restoring ADMIN_PASSWORD (see external-secret.yaml history) and
+    # restarting the backend, which recreates the account.
+    SKIP_ADMIN_PROVISIONING: "true"
+    # -- Not needed with SKIP_ADMIN_PROVISIONING; the chart's placeholder would
+    # otherwise render an empty plain-text env var.
+    ADMIN_PASSWORD: null
     # -- The trusted, non-spoofable public base URL. Without it the backend
     # derives its external URL from request headers, which it will not trust
     # for security-relevant sinks (the OIDC redirect_uri, the SAML ACS URL).
@@ -89,10 +105,6 @@ backend:
     OIDC_AUTO_CREATE_USERS: "true"
     OIDC_PKCE_ENABLED: "true"
   environmentSecrets:
-    - name: ADMIN_PASSWORD
-      secretKeyRef:
-        name: artifact-keeper-secrets
-        key: ADMIN_PASSWORD
     - name: OIDC_CLIENT_SECRET
       secretKeyRef:
         name: artifact-keeper-secrets
