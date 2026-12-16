@@ -82,9 +82,27 @@ the group in Keycloak, let someone sign in once to materialise it, then grant
 it permissions on a project or repository. After that, access is managed purely
 by Keycloak group membership.
 
-Keep the group names namespaced (`artifact-keeper-*`). Groups are
-found-or-created by name, so an IdP-supplied name that matches a privileged
-group created inside Artifact Keeper would join the user into it.
+#### Rule: only ever grant permissions to `artifact-keeper-*` groups
+
+Keycloak's Group Membership mapper emits **every** group a user belongs to, not
+just the ones meant for this app, and Artifact Keeper materialises all of them.
+A first sign-in here already created `cluster-admins` and `lldap_admin`
+alongside `artifact-keeper-admins`.
+
+That is harmless on its own — a group with no entry in `permissions` grants
+nothing, and these are deliberately left in place. It matters because groups
+are found-or-created **by name**: if someone later creates a group called
+`cluster-admins` inside Artifact Keeper and grants it access, every Keycloak
+`cluster-admins` member silently joins it at their next login.
+
+So: grant permissions only to groups named `artifact-keeper-*`, and never
+create a local group whose name could also exist in the realm. Deleting the
+stray groups does not help — the claim recreates them on the next login.
+
+The alternative, if the realm's group list grows enough to make that
+uncomfortable, is to filter the claim in Keycloak so only `artifact-keeper-*`
+is emitted. The stock Group Membership mapper has no filter, so that needs a
+different mapper type.
 
 The older `roles` / `role_assignments` tables are still present and seeded
 (`admin`, `developer`, `reader`, `repository-owner`, `user`). That is the
