@@ -1,12 +1,12 @@
 apiVersion: operators.coreos.com/v1alpha1
 kind: Subscription
 metadata:
-  name: console-plugin-operator
+  name: external-secrets-management-console-operator
   namespace: openshift-operators
 spec:
-  channel: tech-preview-v1
+  channel: stable-v1
   installPlanApproval: Automatic
-  name: console-plugin-operator
+  name: external-secrets-management-console-operator
   source: redhat-operators
   sourceNamespace: openshift-marketplace
-  startingCSV: console-plugin-operator.v0.1.0
+  startingCSV: external-secrets-management-console-operator.v1.0.0
