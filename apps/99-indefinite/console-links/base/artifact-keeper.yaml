@@ -1,0 +1,11 @@
+apiVersion: console.openshift.io/v1
+kind: ConsoleLink
+metadata:
+  name: artifact-keeper
+spec:
+  href: "https://artifacts.apps.hub.ocplab.com/"
+  location: ApplicationMenu
+  text: Trusted Artifact Signer
+  applicationMenu:
+    section: Applications
+    imageURL: https://artifacts.apps.hub.ocplab.com/favicon.ico
